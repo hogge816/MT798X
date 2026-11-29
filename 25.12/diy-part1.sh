@@ -70,6 +70,16 @@ git clone --depth=1 https://github.com/iv7777/luci-app-authshield.git package/cu
 git clone --depth=1 https://github.com/destan19/OpenAppFilter.git package/custom/OpenAppFilter
 git clone --depth=1 https://github.com/janvanstiphout/luci-app-accesscontrol.git package/custom/accesscontrol
 
+# iKoolProxy（仓库根目录为 luci-app-ikoolproxy，子目录 koolproxy 需展开到 package/custom 顶层）
+IKOOL_DIR="package/custom/.ikoolproxy-src"
+rm -rf "$IKOOL_DIR" package/custom/luci-app-ikoolproxy package/custom/koolproxy
+git clone --depth=1 https://github.com/ilxp/luci-app-ikoolproxy.git "$IKOOL_DIR"
+mv "$IKOOL_DIR/koolproxy" package/custom/koolproxy
+sed -i 's/^PKG_RELEASE:=.*/PKG_RELEASE:=1/' package/custom/koolproxy/Makefile
+mv "$IKOOL_DIR" package/custom/luci-app-ikoolproxy
+rm -rf package/custom/luci-app-ikoolproxy/.git
+sed -i 's/+wget/+wget-ssl +luci-compat +iptables-nft/g' package/custom/luci-app-ikoolproxy/Makefile
+
 # 升级替换 mosdns
 # drop mosdns and v2ray-geodata packages that come with the source
 find ./ | grep Makefile | grep v2ray-geodata | xargs rm -f
@@ -107,7 +117,13 @@ git clone --depth=1 https://github.com/Tokisaki-Galaxy/luci-app-tailscale-commun
 
 # 主题
 git clone --depth=1 -b openwrt-25.12 https://github.com/sbwml/luci-theme-argon.git package/custom/luci-theme-argon
-
+# Vantage 主题与 LuCI 应用位于同一个仓库
+VANTAGE_DIR="package/custom/vantage-src"
+rm -rf "$VANTAGE_DIR" package/custom/luci-theme-vantage package/custom/luci-app-vantage
+git clone --depth=1 https://github.com/anothaDev/luci-theme-vantage.git "$VANTAGE_DIR"
+mv "$VANTAGE_DIR/luci-theme-vantage" package/custom/luci-theme-vantage
+mv "$VANTAGE_DIR/luci-app-vantage" package/custom/luci-app-vantage
+rm -rf "$VANTAGE_DIR"
 git clone --depth=1 https://github.com/eamonxg/luci-theme-aurora.git package/custom/luci-theme-aurora
 git clone --depth=1 https://github.com/eamonxg/luci-app-aurora-config.git package/custom/luci-app-aurora-config
 

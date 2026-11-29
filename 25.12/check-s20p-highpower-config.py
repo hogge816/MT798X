@@ -21,11 +21,18 @@ required = (
     'PACKAGE_luci-app-mtwifi-cfg',
     'PACKAGE_firewall4', 'PACKAGE_kmod-nft-nat',
     'PACKAGE_nftables-json', 'PACKAGE_luci-app-turboacc-mtk',
-    'PACKAGE_luci-app-nikki-rs', 'PACKAGE_nikki-rs', 'PACKAGE_clash-rs',
-    'PACKAGE_luci-app-rtp2httpd', 'PACKAGE_rtp2httpd',
+    # Requested applications & runtime dependencies
+    'PACKAGE_luci-app-ikoolproxy', 'PACKAGE_koolproxy',
+    'PACKAGE_iptables-nft', 'PACKAGE_ipset', 'PACKAGE_dnsmasq_full_ipset',
     'PACKAGE_luci-app-ddns-go', 'PACKAGE_ddns-go',
+    'PACKAGE_luci-app-nikki', 'PACKAGE_nikki', 'PACKAGE_mihomo-meta',
+    'PACKAGE_luci-app-rtp2httpd', 'PACKAGE_rtp2httpd',
+    'PACKAGE_luci-app-samba4', 'PACKAGE_autosamba',
+    'PACKAGE_luci-app-oaf', 'PACKAGE_appfilter', 'PACKAGE_kmod-oaf',
     'PACKAGE_luci-app-homeproxy', 'PACKAGE_sing-box',
     'PACKAGE_miniupnpd-nftables', 'PACKAGE_luci-app-upnp',
+    # Requested theme & config app
+    'PACKAGE_luci-theme-vantage', 'PACKAGE_luci-app-vantage',
 )
 
 forbidden = (
@@ -34,6 +41,10 @@ forbidden = (
     # enabling kmod-nft-fullcone alongside it causes an expression conflict.
     'PACKAGE_kmod-nft-fullcone',
     'PACKAGE_kmod-ipt-fullconenat',
+    # Mutually exclusive with luci-app-nikki
+    'PACKAGE_luci-app-nikki-rs',
+    'PACKAGE_nikki-rs',
+    'PACKAGE_clash-rs',
 )
 
 

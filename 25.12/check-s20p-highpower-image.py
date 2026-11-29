@@ -22,11 +22,18 @@ required = {
     'kmod-mt_wifi', 'kmod-warp', 'kmod-conninfra',
     'kmod-mediatek_hnat', 'kmod-nft-nat',
     'firewall4', 'nftables-json', 'luci-app-turboacc-mtk',
-    'luci-app-mtwifi-cfg', 'luci-app-nikki-rs', 'nikki-rs', 'clash-rs',
-    'luci-app-rtp2httpd', 'rtp2httpd', 'luci-app-ddns-go', 'ddns-go',
+    'luci-app-mtwifi-cfg',
+    'luci-app-ikoolproxy', 'koolproxy', 'iptables-nft', 'ipset',
+    'luci-app-ddns-go', 'ddns-go',
+    'luci-app-nikki', 'nikki', 'mihomo-meta',
+    'luci-app-rtp2httpd', 'rtp2httpd',
+    'luci-app-samba4', 'autosamba', 'samba4-server',
+    'luci-app-oaf', 'appfilter', 'kmod-oaf',
+    'luci-app-homeproxy', 'sing-box',
     'luci-app-upnp', 'miniupnpd-nftables',
+    'luci-theme-vantage', 'luci-app-vantage',
 }
-forbidden = {'kmod-nft-fullcone', 'kmod-ipt-fullconenat'}
+forbidden = {'kmod-nft-fullcone', 'kmod-ipt-fullconenat', 'luci-app-nikki-rs', 'nikki-rs', 'clash-rs'}
 
 missing = sorted(required - packages)
 if missing:
