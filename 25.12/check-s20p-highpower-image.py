@@ -50,5 +50,8 @@ if len(sys.argv) >= 3:
     data = candidates[0].read_bytes()
     if len(data) != EEPROM_SIZE or hashlib.sha256(data).hexdigest() != EEPROM_SHA256:
         raise SystemExit(f'Unexpected installed high-power EEPROM contents: {candidates[0]}')
+    wifi_defaults = list((tree / 'build_dir').glob('target-*/root-mediatek/etc/uci-defaults/99-mtwifi-default-enable'))
+    if len(wifi_defaults) != 1:
+        raise SystemExit(f'Expected 99-mtwifi-default-enable in target rootfs, got {wifi_defaults}')
 
 print(f'Image: {images[0]} ({images[0].stat().st_size} bytes); verified {len(required)} packages in {manifests[0]}')
