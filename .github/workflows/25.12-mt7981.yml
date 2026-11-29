@@ -9,6 +9,7 @@ env:
   DIY_P1_SH: 25.12/diy-part1.sh
   DIY_P2_SH: 25.12/diy-part2.sh
   DIY_P3_SH: diy-partX.sh
+  DIY_MT7981_SH: 25.12/mt7981-optimize.sh
   UPLOAD_BIN_DIR: true
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
@@ -143,6 +144,15 @@ jobs:
         chmod +x "$DIY_P3_SH"
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P3_SH"
+
+    # =========================================================
+    # 5.55 MT7981 (256MB RAM) 专项修复与优化
+    # =========================================================
+    - name: Apply MT7981 256MB / UPnP / FullCone optimizations
+      run: |
+        chmod +x "$DIY_MT7981_SH"
+        cd openwrt
+        "$GITHUB_WORKSPACE/$DIY_MT7981_SH"
 
     # =========================================================
     # 5.6 生成 Toolchain 缓存 Key
@@ -366,6 +376,7 @@ jobs:
       run: |
         cd openwrt
         make defconfig
+        python3 "$GITHUB_WORKSPACE/25.12/check-mt7981-config.py" .
         make download -j8 || make download -j1 V=s
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
@@ -485,6 +496,9 @@ jobs:
         body_path: release.txt
         files: |
           ${{ env.FIRMWARE }}/*.bin
+          ${{ env.FIRMWARE }}/*.itb
+          ${{ env.FIRMWARE }}/*.fip
+          ${{ env.FIRMWARE }}/*.ubi
           ${{ env.FIRMWARE }}/*.ipk
           ${{ env.FIRMWARE }}/*.img.gz
           ${{ env.FIRMWARE }}/*.manifest
