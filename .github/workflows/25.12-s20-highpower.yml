@@ -11,6 +11,9 @@ on:
 permissions:
   contents: write
 
+env:
+  SOURCE_REVISION: 5985267ad801aebbc74b7a983dfa3631a3c6abd3
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -24,7 +27,7 @@ jobs:
       - name: Clone high-power source
         run: |
           git clone --single-branch --branch n60pro-high-power https://github.com/hxlls/n60pro-hightpower-immo.git openwrt
-          git -C openwrt checkout --detach 072cd385386b5b7becad12b5c072d7ee2de01bf7
+          git -C openwrt checkout --detach "$SOURCE_REVISION"
           git -C openwrt rev-parse HEAD > source-revision.txt
       - name: Install feeds
         working-directory: openwrt
@@ -47,8 +50,10 @@ jobs:
         working-directory: openwrt
         run: |
           cp "$GITHUB_WORKSPACE/25.12/mt7986-clx-s20p.config" .config
+          cat "$GITHUB_WORKSPACE/25.12/s20p-highpower.config" >> .config
           make defconfig
-          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower-config.py" .config
+          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower-config.py" .config .
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
       - name: Download sources
         working-directory: openwrt
         run: make download -j8 || make download -j1 V=s
@@ -58,7 +63,7 @@ jobs:
       - name: Verify image and package manifest
         working-directory: openwrt
         run: |
-          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower-image.py" bin/targets/mediatek/filogic
+          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower-image.py" bin/targets/mediatek/filogic .
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
@@ -69,17 +74,19 @@ jobs:
             openwrt/bin/targets/mediatek/filogic/*.manifest
             openwrt/bin/targets/mediatek/filogic/sha256sums
             source-revision.txt
+            resolved.config
           if-no-files-found: error
       - name: Publish firmware
         uses: softprops/action-gh-release@v2
         with:
           tag_name: s20p-highpower-${{ github.run_id }}
           name: S20P high-power 25.12 build ${{ github.run_number }}
-          body: 'Source hxlls/n60pro-hightpower-immo at 072cd385386b5b7becad12b5c072d7ee2de01bf7. Hardware operation and transmit power require device validation.'
+          body: 'Source hxlls/n60pro-hightpower-immo at 5985267ad801aebbc74b7a983dfa3631a3c6abd3 (includes SONiC FullCone NAT TCP inbound reply dir fix, 3-tuple/race fixes, and fw4/turboacc fullcone updates). Hardware operation and transmit power require device validation.'
           files: |
             openwrt/bin/targets/mediatek/filogic/*s20p*sysupgrade*
             openwrt/bin/targets/mediatek/filogic/*s20p*initramfs*
             openwrt/bin/targets/mediatek/filogic/*.manifest
             openwrt/bin/targets/mediatek/filogic/sha256sums
             source-revision.txt
+            resolved.config
           fail_on_unmatched_files: true

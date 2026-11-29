@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Check the S20P image and manifest before publishing."""
+"""Check the S20P high-power image, package manifest, and installed EEPROM."""
+import hashlib
 import pathlib
 import sys
+
+EEPROM_NAME = 'MT7986_iPAiLNA_EEPROM_AX6000.bin'
+EEPROM_SIZE = 2097152
+EEPROM_SHA256 = '38fed45fdf32c682790e1a200101bd0bab34340cfa3952cb0b558942c523a0f2'
 
 root = pathlib.Path(sys.argv[1])
 images = list(root.glob('*clx_s20p*sysupgrade*.bin'))
@@ -13,11 +18,30 @@ if not manifests:
 if len(manifests) != 1:
     raise SystemExit(f'Expected one S20P or target manifest, found {manifests}')
 packages = {line.split(' - ', 1)[0] for line in manifests[0].read_text().splitlines()}
-required = {'kmod-mt_wifi', 'kmod-warp', 'kmod-conninfra',
-            'luci-app-mtwifi-cfg', 'luci-app-nikki-rs', 'nikki-rs', 'clash-rs',
-            'luci-app-rtp2httpd', 'rtp2httpd', 'luci-app-ddns-go', 'ddns-go',
-            'luci-app-upnp', 'miniupnpd-nftables'}
+required = {
+    'kmod-mt_wifi', 'kmod-warp', 'kmod-conninfra',
+    'kmod-mediatek_hnat', 'kmod-nft-nat',
+    'firewall4', 'nftables-json', 'luci-app-turboacc-mtk',
+    'luci-app-mtwifi-cfg', 'luci-app-nikki-rs', 'nikki-rs', 'clash-rs',
+    'luci-app-rtp2httpd', 'rtp2httpd', 'luci-app-ddns-go', 'ddns-go',
+    'luci-app-upnp', 'miniupnpd-nftables',
+}
+forbidden = {'kmod-nft-fullcone', 'kmod-ipt-fullconenat'}
+
 missing = sorted(required - packages)
 if missing:
     raise SystemExit('Manifest missing packages: ' + ', '.join(missing))
+unexpected = sorted(forbidden & packages)
+if unexpected:
+    raise SystemExit('Manifest contains conflicting FullCone packages: ' + ', '.join(unexpected))
+
+if len(sys.argv) >= 3:
+    tree = pathlib.Path(sys.argv[2])
+    candidates = list((tree / 'build_dir').glob('target-*/root-mediatek/lib/firmware/' + EEPROM_NAME))
+    if len(candidates) != 1:
+        raise SystemExit(f'Expected one installed EEPROM in target rootfs, got {candidates}')
+    data = candidates[0].read_bytes()
+    if len(data) != EEPROM_SIZE or hashlib.sha256(data).hexdigest() != EEPROM_SHA256:
+        raise SystemExit(f'Unexpected installed high-power EEPROM contents: {candidates[0]}')
+
 print(f'Image: {images[0]} ({images[0].stat().st_size} bytes); verified {len(required)} packages in {manifests[0]}')
