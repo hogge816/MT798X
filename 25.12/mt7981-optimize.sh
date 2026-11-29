@@ -32,14 +32,22 @@ python3 - <<'PY'
 import pathlib, shutil
 
 targets = {"miniupnpd", "luci-app-upnp", "sing-box", "luci-app-homeproxy"}
+# scripts/feeds 会创建 feeds/base -> ../package 的符号链接（隐式 base feed），
+# 其中包含 package/custom/luci-app-homeproxy 本身，必须跳过，否则会误删 VIKINGYFY 版本。
+package_root = pathlib.Path("package").resolve()
 for feed in pathlib.Path("feeds").iterdir():
-    if not feed.is_dir():
+    if feed.is_symlink() or not feed.is_dir():
+        continue
+    if feed.resolve() == package_root or package_root in feed.resolve().parents:
         continue
     for name in targets:
         for path in feed.rglob(name):
             if path.is_symlink():
                 path.unlink()
             elif path.is_dir() and (path / "Makefile").is_file():
+                real = path.resolve()
+                if real == package_root or package_root in real.parents:
+                    continue
                 print(f">>> 移除冲突 feed 包目录: {path}")
                 shutil.rmtree(path)
 
@@ -56,6 +64,12 @@ for feed_dir in pathlib.Path("package/feeds").glob("*"):
                 shutil.rmtree(link)
 PY
 rm -rf tmp/.packageinfo tmp/.config-package.in tmp/info
+for pkg in miniupnpd luci-app-upnp sing-box luci-app-homeproxy; do
+  if [ ! -f "$VIKING_DIR/$pkg/Makefile" ]; then
+    echo "❌ 去重后 $VIKING_DIR/$pkg/Makefile 丢失" >&2
+    exit 1
+  fi
+done
 echo "✅ 已去重 miniupnpd / luci-app-upnp / sing-box / luci-app-homeproxy（采用 VIKINGYFY/packages 版本）"
 
 # ---------------------------------------------------------
