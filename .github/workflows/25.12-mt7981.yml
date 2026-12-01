@@ -2,13 +2,15 @@ name: 25.12-mt7981
 
 env:
   DEVICE_NAME: 25.12-mt7981
-  REPO_URL: https://github.com/chasey-dev/immortalwrt-mt798x-rebase
-  REPO_BRANCH: 25.12
+  REPO_URL: https://github.com/hxlls/n60pro-hightpower-immo.git
+  REPO_BRANCH: n60pro-high-power
+  SOURCE_REVISION: 5985267ad801aebbc74b7a983dfa3631a3c6abd3
   FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: 25.12/mt7981-25.12.config
   DIY_P1_SH: 25.12/diy-part1.sh
   DIY_P2_SH: 25.12/diy-part2.sh
   DIY_P3_SH: diy-partX.sh
+  DIY_MT7981_SH: 25.12/mt7981-optimize.sh
   UPLOAD_BIN_DIR: true
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
@@ -101,7 +103,8 @@ jobs:
       working-directory: /workdir
       run: |
         df -hT "$PWD"
-        git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
+        git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch openwrt
+        git -C openwrt checkout --detach "$SOURCE_REVISION"
         ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
 
     # =========================================================
@@ -143,6 +146,27 @@ jobs:
         chmod +x "$DIY_P3_SH"
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P3_SH"
+
+    # =========================================================
+    # 5.52 对齐 Go 版本至 25.12 packages feed
+    # =========================================================
+    - name: Align Go with the 25.12 packages feed
+      run: |
+        cd openwrt
+        mv feeds/packages/lang/golang "$RUNNER_TEMP/golang-from-diy"
+        git -C feeds/packages restore lang/golang
+        ./scripts/feeds update -i packages
+        ./scripts/feeds install -a
+
+    # =========================================================
+    # 5.55 MT7981 (SONiC FullCone / UPnP / IPv6 / 256MB RAM) 专项修复与优化
+    #      必须在 Align Go (./scripts/feeds install -a) 之后执行，防止重复包符号链接回退
+    # =========================================================
+    - name: Apply MT7981 SONiC FullCone / UPnP / IPv6 / 256MB optimizations
+      run: |
+        chmod +x "$DIY_MT7981_SH" "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
+        cd openwrt
+        bash -e "$GITHUB_WORKSPACE/$DIY_MT7981_SH"
 
     # =========================================================
     # 5.6 生成 Toolchain 缓存 Key
@@ -366,6 +390,7 @@ jobs:
       run: |
         cd openwrt
         make defconfig
+        python3 "$GITHUB_WORKSPACE/25.12/check-mt7981-config.py" .
         make download -j8 || make download -j1 V=s
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
@@ -485,6 +510,9 @@ jobs:
         body_path: release.txt
         files: |
           ${{ env.FIRMWARE }}/*.bin
+          ${{ env.FIRMWARE }}/*.itb
+          ${{ env.FIRMWARE }}/*.fip
+          ${{ env.FIRMWARE }}/*.ubi
           ${{ env.FIRMWARE }}/*.ipk
           ${{ env.FIRMWARE }}/*.img.gz
           ${{ env.FIRMWARE }}/*.manifest

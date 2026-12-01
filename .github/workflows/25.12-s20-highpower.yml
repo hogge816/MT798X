@@ -20,7 +20,7 @@ env:
   DEVICE_NAME: 25.12-clx-s20p-highpower
   REPO_URL: https://github.com/hxlls/n60pro-hightpower-immo.git
   REPO_BRANCH: n60pro-high-power
-  SOURCE_REVISION: 072cd385386b5b7becad12b5c072d7ee2de01bf7
+  SOURCE_REVISION: 5985267ad801aebbc74b7a983dfa3631a3c6abd3
   CONFIG_FILE: 25.12/mt7986-clx-s20p.config
   DIY_P1_SH: 25.12/diy-part1.sh
   DIY_P2_SH: 25.12/diy-part2.sh
@@ -82,6 +82,11 @@ jobs:
           if [ -L package/feeds/packages/open-app-filter ]; then
             mv package/feeds/packages/open-app-filter "$RUNNER_TEMP/open-app-filter-feed-link"
           fi
+      - name: Apply shared UPnP / Nikki / IPv6 fixes
+        working-directory: openwrt
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
+          bash -e "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
       - name: Configure and check
         working-directory: openwrt
         run: |
@@ -89,7 +94,7 @@ jobs:
           cat "$GITHUB_WORKSPACE/25.12/s20p-highpower.config" >> .config
           make defconfig 2>&1 | tee "$GITHUB_WORKSPACE/defconfig.log"
           python3 "$GITHUB_WORKSPACE/25.12/check-s20p-power-table.py" source .
-          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower.py" config .config "$GITHUB_WORKSPACE/$CONFIG_FILE"
+          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower.py" config .config "$GITHUB_WORKSPACE/$CONFIG_FILE" .
           cp .config "$GITHUB_WORKSPACE/resolved.config"
       - name: SSH connection to Actions
         if: inputs.ssh

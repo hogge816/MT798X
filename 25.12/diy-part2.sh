@@ -141,7 +141,7 @@ cat > files/etc/sysctl.d/99-proxy-optimize.conf << 'SYSCTL'
 # ---------------------------------------------------------
 # Conntrack（daed/代理高并发必需）
 # ---------------------------------------------------------
-net.netfilter.nf_conntrack_max=32768
+net.netfilter.nf_conntrack_max=65536
 net.netfilter.nf_conntrack_tcp_timeout_established=3600
 net.netfilter.nf_conntrack_udp_timeout=60
 net.netfilter.nf_conntrack_udp_timeout_stream=120

@@ -121,6 +121,12 @@ jobs:
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P1_SH"
 
+    - name: Apply shared UPnP / Nikki / IPv6 fixes
+      run: |
+        chmod +x "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
+        cd openwrt
+        bash -e "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
+
     - name: Load S20P configuration
       run: |
         if [ -d files ]; then cp -r files openwrt/files; fi
