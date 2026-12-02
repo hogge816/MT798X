@@ -44,7 +44,7 @@ if [ -n "$TS_DIR" ]; then
     echo "✅ Tailscale 菜单已移动到 VPN"
 else
     # 备用逻辑：如果 feed 名改了，全盘搜索 package/feeds 内部
-    TS_FILES=$(grep -rl "admin/services/tailscale" package/feeds 2>/dev/null)
+    TS_FILES=$(grep -rl "admin/services/tailscale" package/feeds 2>/dev/null || true)
     if [ -n "$TS_FILES" ]; then
         echo "$TS_FILES" | xargs sed -i 's|admin/services/tailscale|admin/vpn/tailscale|g'
         echo "$TS_FILES" | xargs sed -i 's/"parent": "luci.services"/"parent": "luci.vpn"/g'
@@ -180,5 +180,116 @@ echo "✅ 网络优化参数已写入"
 
 # 修改默认 IP (192.168.30.1)
 sed -i 's/192.168.6.1/192.168.30.1/g' package/base-files/files/bin/config_generate
+
+# =========================================================
+# 6. 默认启用 2.4G / 5G Wi-Fi（mtwifi-cfg-ucode）
+# =========================================================
+MTWIFI_UC="package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc"
+if [ -f "$MTWIFI_UC" ]; then
+    # 显式写入 disabled: 0，避免默认配置缺少开关字段
+    if ! grep -q '"disabled": 0' "$MTWIFI_UC"; then
+        sed -i 's/"serialize": 1/"serialize": 1,\n        "disabled": 0/' "$MTWIFI_UC"
+        sed -i 's/"encryption": "none"/"encryption": "none",\n        "disabled": 0/' "$MTWIFI_UC"
+    fi
+    echo "✅ mtwifi.uc 已显式设置默认启用 Wi-Fi (disabled=0)"
+fi
+
+MTWIFI_HOTPLUG="package/mtk/applications/mtwifi-cfg-ucode/files/etc/hotplug.d/net/10-mtwifi-detect"
+if [ -f "$MTWIFI_HOTPLUG" ]; then
+    cat > "$MTWIFI_HOTPLUG" << 'HOTPLUG'
+#!/bin/sh
+
+[ "${ACTION}" = "add" ] && [ "${INTERFACE%%[0-9]}" = "ra" ] && {
+	need_up=0
+	if [ ! -s /etc/config/wireless ] || ! grep -q "config wifi-device" /etc/config/wireless 2>/dev/null; then
+		need_up=1
+	fi
+	/sbin/wifi config
+	[ "$need_up" = "1" ] && /sbin/wifi up
+}
+HOTPLUG
+    echo "✅ 10-mtwifi-detect 已修复空 wireless 文件判定"
+fi
+
+mkdir -p files/etc/uci-defaults
+cat > files/etc/uci-defaults/99-mtwifi-default-enable << 'WIFIDEF'
+#!/bin/sh
+
+# 首次启动确保 MTK 2.4G / 5G Wi-Fi 已生成配置并处于启用状态
+/sbin/wifi config >/dev/null 2>&1 || true
+
+chip=""
+if [ -f /etc/wireless/l1profile.dat ]; then
+	chip="$(sed -n 's/^INDEX0=\([A-Za-z0-9_]*\).*/\1/p' /etc/wireless/l1profile.dat | head -n 1)"
+fi
+
+ensure_mtwifi_band() {
+	local dev="$1" phy="$2" band="$3" dbdc_main="$4" htmode="$5" noscan="$6" ssid="$7"
+	local iface="default_${dev}"
+
+	if [ "$(uci -q get wireless."${dev}")" != "wifi-device" ]; then
+		uci -q batch <<-EOF
+			set wireless.${dev}=wifi-device
+			set wireless.${dev}.type='mtwifi'
+			set wireless.${dev}.phy='${phy}'
+			set wireless.${dev}.band='${band}'
+			set wireless.${dev}.dbdc_main='${dbdc_main}'
+			set wireless.${dev}.channel='auto'
+			set wireless.${dev}.txpower='100'
+			set wireless.${dev}.htmode='${htmode}'
+			set wireless.${dev}.country='CN'
+			set wireless.${dev}.mu_beamformer='1'
+			set wireless.${dev}.noscan='${noscan}'
+			set wireless.${dev}.serialize='1'
+			set wireless.${dev}.disabled='0'
+		EOF
+	else
+		uci -q set wireless."${dev}".disabled='0'
+	fi
+
+	if [ "$(uci -q get wireless."${iface}")" != "wifi-iface" ]; then
+		uci -q batch <<-EOF
+			set wireless.${iface}=wifi-iface
+			set wireless.${iface}.device='${dev}'
+			set wireless.${iface}.network='lan'
+			set wireless.${iface}.mode='ap'
+			set wireless.${iface}.ssid='${ssid}'
+			set wireless.${iface}.encryption='none'
+			set wireless.${iface}.disabled='0'
+		EOF
+	else
+		uci -q set wireless."${iface}".disabled='0'
+	fi
+}
+
+if [ -n "$chip" ]; then
+	ensure_mtwifi_band "${chip}_1_1" "ra0"  "2g" "1" "HE40"  "1" "ImmortalWrt-2.4G"
+	ensure_mtwifi_band "${chip}_1_2" "rax0" "5g" "0" "HE160" "0" "ImmortalWrt-5G"
+	uci -q commit wireless
+fi
+
+exit 0
+WIFIDEF
+chmod 0755 files/etc/uci-defaults/99-mtwifi-default-enable
+sh -n files/etc/uci-defaults/99-mtwifi-default-enable
+echo "✅ 默认 2.4G / 5G Wi-Fi 启用脚本已写入 (99-mtwifi-default-enable)"
+
+# =========================================================
+# 7. 默认启用 Vantage 界面
+# =========================================================
+cat > files/etc/uci-defaults/zzz-vantage-default-theme << 'VANTAGEDEF'
+#!/bin/sh
+
+if [ -d /www/luci-static/vantage ]; then
+	uci -q set luci.themes.Vantage='/luci-static/vantage'
+	uci -q set luci.main.mediaurlbase='/luci-static/vantage'
+	uci -q commit luci
+fi
+
+exit 0
+VANTAGEDEF
+chmod 0755 files/etc/uci-defaults/zzz-vantage-default-theme
+sh -n files/etc/uci-defaults/zzz-vantage-default-theme
+echo "✅ 默认 Vantage 主题启用脚本已写入 (zzz-vantage-default-theme)"
 
 echo "✅ SSH2 配置完成。"

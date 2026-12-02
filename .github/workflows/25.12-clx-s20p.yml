@@ -1,28 +1,19 @@
 name: 25.12-clx-s20p
 
-env:
-  DEVICE_NAME: 25.12-clx-s20p
-  REPO_URL: https://github.com/chasey-dev/immortalwrt-mt798x-rebase
-  REPO_BRANCH: 25.12
-  FEEDS_CONF: feeds.conf.default
-  CONFIG_FILE: 25.12/mt7986-clx-s20p.config
-  DIY_P1_SH: 25.12/s20p-packages.sh
-  UPLOAD_BIN_DIR: true
-  UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: true
-  TZ: Asia/Shanghai
-
-  # 强制 JavaScript Action 使用 Node.js 24，避免 Node 20 弃用警告
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
+      highpower:
+        description: '启用高功率 Wi-Fi 校准表 (20240823)；取消则使用标准板载 EEPROM (20260601)'
+        required: false
+        default: true
+        type: boolean
       ssh:
         description: 'SSH connection to Actions'
         required: false
-        default: 'false'
+        default: false
+        type: boolean
 
 # =========================================================
 # 权限声明
@@ -32,6 +23,26 @@ permissions:
   contents: write
   actions: write
 
+concurrency:
+  group: 25.12-clx-s20p-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REPO_URL: https://github.com/hxlls/n60pro-hightpower-immo.git
+  REPO_BRANCH: n60pro-high-power
+  SOURCE_REVISION: 5985267ad801aebbc74b7a983dfa3631a3c6abd3
+  CONFIG_FILE: 25.12/mt7986-clx-s20p.config
+  HIGHPOWER_OVERLAY: 25.12/s20p-highpower.config
+  DIY_P1_SH: 25.12/diy-part1.sh
+  DIY_P2_SH: 25.12/diy-part2.sh
+  UPLOAD_BIN_DIR: true
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
+  TZ: Asia/Shanghai
+
+  # 强制 JavaScript Action 使用 Node.js 24，避免 Node 20 弃用警告
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -40,6 +51,23 @@ jobs:
     steps:
     - name: Checkout
       uses: actions/checkout@v5
+
+    - name: Resolve build profile
+      id: mode
+      env:
+        INPUT_HIGHPOWER: ${{ inputs.highpower }}
+      run: |
+        HIGHPOWER="${INPUT_HIGHPOWER:-true}"
+        if [ "$HIGHPOWER" = "true" ]; then
+          DEVICE_NAME="25.12-clx-s20p-highpower"
+        else
+          DEVICE_NAME="25.12-clx-s20p"
+        fi
+        echo "HIGHPOWER=${HIGHPOWER}" >> "$GITHUB_ENV"
+        echo "DEVICE_NAME=${DEVICE_NAME}" >> "$GITHUB_ENV"
+        echo "highpower=${HIGHPOWER}" >> "$GITHUB_OUTPUT"
+        echo "device_name=${DEVICE_NAME}" >> "$GITHUB_OUTPUT"
+        echo "📌 构建模式: DEVICE_NAME=${DEVICE_NAME}, HIGHPOWER=${HIGHPOWER}"
 
     # =========================================================
     # 1. 释放空间 + 初始化编译环境
@@ -99,7 +127,9 @@ jobs:
       working-directory: /workdir
       run: |
         df -hT "$PWD"
-        git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
+        git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch openwrt
+        git -C openwrt checkout --detach "$SOURCE_REVISION"
+        git -C openwrt rev-parse HEAD > "$GITHUB_WORKSPACE/source-revision.txt"
         ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
 
     # =========================================================
@@ -107,40 +137,96 @@ jobs:
     # =========================================================
     - name: Update & install feeds
       run: |
-        if [ -f "$FEEDS_CONF" ]; then cp "$FEEDS_CONF" openwrt/feeds.conf.default; fi
         cd openwrt
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
     # =========================================================
-    # 4. 加载自定义 Feeds
+    # 4. 加载自定义 Feeds (diy-part1.sh)
     # =========================================================
     - name: Load custom feeds (diy-part1.sh)
       run: |
         chmod +x "$DIY_P1_SH"
         cd openwrt
-        "$GITHUB_WORKSPACE/$DIY_P1_SH"
+        bash -e "$GITHUB_WORKSPACE/$DIY_P1_SH"
 
+    # =========================================================
+    # 5. 加载自定义配置 (diy-part2.sh)
+    # =========================================================
+    - name: Load custom configuration (diy-part2.sh)
+      run: |
+        [ -e files ] && cp -r files openwrt/files
+        chmod +x "$DIY_P2_SH"
+        cd openwrt
+        bash -e "$GITHUB_WORKSPACE/$DIY_P2_SH"
+
+    # =========================================================
+    # 5.5 对齐 Go 版本至 25.12 packages feed
+    # =========================================================
+    - name: Align Go with the 25.12 packages feed
+      run: |
+        cd openwrt
+        mv feeds/packages/lang/golang "$RUNNER_TEMP/golang-from-diy"
+        git -C feeds/packages restore lang/golang
+        ./scripts/feeds update -i packages
+        ./scripts/feeds install -a
+
+    # =========================================================
+    # 5.52 解除 OAF 重名冲突
+    # =========================================================
+    - name: Resolve duplicate OAF package definitions
+      run: |
+        cd openwrt
+        # DIY provides both appfilter and kmod-oaf; do not scan the feed copy.
+        test -f package/custom/OpenAppFilter/oaf/Makefile
+        test -f package/custom/OpenAppFilter/open-app-filter/Makefile
+        if [ -L package/feeds/packages/open-app-filter ]; then
+          mv package/feeds/packages/open-app-filter "$RUNNER_TEMP/open-app-filter-feed-link"
+        fi
+
+    # =========================================================
+    # 5.55 通用网络修复 (UPnP / Nikki / IPv6 PD)
+    # =========================================================
     - name: Apply shared UPnP / Nikki / IPv6 fixes
       run: |
         chmod +x "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
         cd openwrt
         bash -e "$GITHUB_WORKSPACE/25.12/common-net-fix.sh"
 
-    - name: Load S20P configuration
-      run: |
-        if [ -d files ]; then cp -r files openwrt/files; fi
-        cp "$CONFIG_FILE" openwrt/.config
-
     # =========================================================
-    # 5.6 生成 Toolchain 缓存 Key
+    # 5.6 生成配置、校验依赖并生成 Toolchain 缓存 Key
     # =========================================================
-    - name: Generate toolchain cache key
+    - name: Configure, verify & generate toolchain cache key
       id: cache-key
       run: |
         cd openwrt
-        make defconfig
-        python3 "$GITHUB_WORKSPACE/25.12/check-s20p-config.py" .config
+        cp "$GITHUB_WORKSPACE/$CONFIG_FILE" .config
+        if [ "$HIGHPOWER" = "true" ]; then
+          cat "$GITHUB_WORKSPACE/$HIGHPOWER_OVERLAY" >> .config
+        else
+          cat >> .config << 'EOF'
+        # Standard onboard EEPROM + SONiC FullCone guards
+        CONFIG_MTK_MT_WIFI_MT7986_20260601=y
+        # CONFIG_MTK_MT_WIFI_MT7986_20240823 is not set
+        CONFIG_PACKAGE_kmod-nft-nat=y
+        CONFIG_PACKAGE_firewall4=y
+        CONFIG_PACKAGE_nftables-json=y
+        CONFIG_PACKAGE_luci-app-turboacc-mtk=y
+        # CONFIG_PACKAGE_kmod-nft-fullcone is not set
+        # CONFIG_PACKAGE_kmod-ipt-fullconenat is not set
+        EOF
+        fi
+
+        make defconfig 2>&1 | tee "$GITHUB_WORKSPACE/defconfig.log"
+        cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+        if [ "$HIGHPOWER" = "true" ]; then
+          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-power-table.py" source .
+        else
+          grep -q '^CONFIG_MTK_MT_WIFI_MT7986_20260601=y$' .config
+          ! grep -q '^CONFIG_MTK_MT_WIFI_MT7986_20240823=y$' .config
+        fi
+        python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower.py" config .config "$GITHUB_WORKSPACE/$CONFIG_FILE" .
 
         # 提取目标平台
         TARGET=$(grep '^CONFIG_TARGET_BOARD=' .config | cut -d'"' -f2)
@@ -345,7 +431,7 @@ jobs:
     # =========================================================
     - name: SSH connection to Actions
       uses: mxschmitt/action-tmate@v3
-      if: (github.event.inputs.ssh == 'true' && github.event.inputs.ssh != 'false') || contains(github.event.action, 'ssh')
+      if: inputs.ssh == true || contains(github.event.action, 'ssh')
 
     # =========================================================
     # 7. 下载软件包
@@ -391,6 +477,32 @@ jobs:
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
     # =========================================================
+    # 8.1 校验镜像、软件包清单与高功率校准表
+    # =========================================================
+    - name: Verify image, packages, and power table
+      if: steps.compile.outputs.status == 'success'
+      run: |
+        cd openwrt
+        python3 "$GITHUB_WORKSPACE/25.12/check-s20p-highpower.py" image bin/targets/mediatek/filogic "$GITHUB_WORKSPACE/$CONFIG_FILE" .
+        if [ "$HIGHPOWER" = "true" ]; then
+          python3 "$GITHUB_WORKSPACE/25.12/check-s20p-power-table.py" rootfs . | tee "$GITHUB_WORKSPACE/power-table-verification.json"
+        fi
+
+    # =========================================================
+    # 8.2 失败诊断上传
+    # =========================================================
+    - name: Upload build diagnostics
+      if: failure()
+      uses: actions/upload-artifact@v5
+      with:
+        name: s20p-logs-${{ github.run_id }}
+        path: |
+          defconfig.log
+          resolved.config
+          power-table-verification.json
+        if-no-files-found: warn
+
+    # =========================================================
     # 8.5 空间检查
     # =========================================================
     - name: Check space usage
@@ -416,6 +528,10 @@ jobs:
       run: |
         cd openwrt/bin/targets/*/*
         rm -rf packages
+        cp "$GITHUB_WORKSPACE/source-revision.txt" "$GITHUB_WORKSPACE/resolved.config" .
+        if [ -f "$GITHUB_WORKSPACE/power-table-verification.json" ]; then
+          cp "$GITHUB_WORKSPACE/power-table-verification.json" .
+        fi
         echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
         echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -450,9 +566,11 @@ jobs:
         echo "| 项目 | 详情 |" >> release.txt
         echo "|------|------|" >> release.txt
         echo "| 📱 设备名称 | \`${DEVICE_NAME}\` |" >> release.txt
+        echo "| 📡 射频模式 | \`$([ "$HIGHPOWER" = "true" ] && echo "High-Power (mt7986-fw-20240823)" || echo "Standard (mt7986-fw-20260601)")\` |" >> release.txt
         echo "| 👤 源码作者 | \`${AUTHOR}\` |" >> release.txt
         echo "| 🔗 源码仓库 | ${{ env.REPO_URL }} |" >> release.txt
         echo "| 🌿 分支版本 | \`${BRANCH}\` |" >> release.txt
+        echo "| 📌 源码提交 | \`${{ env.SOURCE_REVISION }}\` |" >> release.txt
         echo "| ⏰ 编译时间 | $(date '+%Y-%m-%d %H:%M:%S') (Shanghai) |" >> release.txt
         echo "| 🏷️ 版本标签 | \`${RELEASE_TAG}\` |" >> release.txt
         echo "" >> release.txt
@@ -474,10 +592,11 @@ jobs:
         body_path: release.txt
         files: |
           ${{ env.FIRMWARE }}/*.bin
-          ${{ env.FIRMWARE }}/*.ipk
-          ${{ env.FIRMWARE }}/*.img.gz
           ${{ env.FIRMWARE }}/*.manifest
-          ${{ env.FIRMWARE }}/*.tar.gz
+          ${{ env.FIRMWARE }}/sha256sums
+          ${{ env.FIRMWARE }}/source-revision.txt
+          ${{ env.FIRMWARE }}/resolved.config
+          ${{ env.FIRMWARE }}/power-table-verification.json
 
     # =========================================================
     # 13. 清理旧的工作流记录

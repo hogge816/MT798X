@@ -1,7 +1,15 @@
 # S20P high-power radio configuration
 
-The ordinary `mt7986-clx-s20p.config` remains unchanged. The highpower workflow
-appends `s20p-highpower.config` before `make defconfig`.
+High-power and standard S20P 25.12 builds are now unified in
+`.github/workflows/25.12-clx-s20p.yml` via the `highpower` `workflow_dispatch`
+input (default `true`).
+
+- When `highpower=true` (default), the workflow appends `s20p-highpower.config`
+  before `make defconfig`, producing `25.12-clx-s20p-highpower` with the 2 MB
+  high-power radio EEPROM bundle.
+- When `highpower=false`, the workflow keeps the standard onboard EEPROM path
+  (`mt7986-fw-20260601`), producing `25.12-clx-s20p` while retaining the same
+  SONiC FullCone NAT1, default Wi-Fi, and Vantage UI configuration.
 
 ## Verified configuration gap
 
@@ -30,6 +38,7 @@ be verified on hardware. The original profile is named for N60 Pro, while the
 reference CI also selects S20P/S20L; successful compilation alone does not
 establish their RF equivalence.
 
-Before publishing, `check-s20p-power-table.py` verifies the resolved choices,
-the loader patch, the source BIN and the installed target-rootfs BIN. The
-workflow publishes `power-table-verification.json` alongside the firmware.
+Before publishing high-power builds, `check-s20p-power-table.py` verifies the
+resolved choices, the loader patch, the source BIN and the installed target-rootfs
+BIN, and the workflow publishes `power-table-verification.json` alongside the
+firmware.

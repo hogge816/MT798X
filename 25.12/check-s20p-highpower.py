@@ -6,6 +6,11 @@ import sys
 FORBIDDEN_PACKAGES = {
     'kmod-nft-fullcone',
     'kmod-ipt-fullconenat',
+    'luci-app-ikoolproxy',
+    'koolproxy',
+    'luci-app-oaf',
+    'appfilter',
+    'kmod-oaf',
 }
 
 SONIC_PATCH_CHECKS = {
@@ -57,17 +62,22 @@ def required_symbols(seed):
         'PACKAGE_luci-app-turboacc-mtk',
     }
     for app, packages in {
-        'nikki': ('nikki',),
+        'nikki': ('nikki', 'mihomo-meta'),
         'nikki-rs': ('nikki-rs', 'clash-rs'),
         'homeproxy': ('sing-box',),
         'rtp2httpd': ('rtp2httpd',),
         'ddns-go': ('ddns-go',),
+        'openlist2': ('openlist2',),
+        'samba4': ('samba4-server',),
         'upnp': ('miniupnpd-nftables',),
         'oaf': ('appfilter', 'kmod-oaf'),
     }.items():
         if seed.get('PACKAGE_luci-app-' + app) == 'y':
             required.add('PACKAGE_luci-app-' + app)
             required.update('PACKAGE_' + pkg for pkg in packages)
+    for pkg in ('PACKAGE_luci-theme-vantage', 'PACKAGE_luci-app-vantage'):
+        if seed.get(pkg) == 'y':
+            required.add(pkg)
     return required
 
 
@@ -124,6 +134,27 @@ def verify_source_tree(tree_path):
     elif 'net.netfilter.nf_conntrack_max=65536' not in sysctl_file.read_text(encoding='utf-8'):
         errors.append(f'{sysctl_file} missing net.netfilter.nf_conntrack_max=65536')
 
+    wifi_uci = tree / 'files/etc/uci-defaults/99-mtwifi-default-enable'
+    if not wifi_uci.is_file():
+        errors.append(f'Missing Wi-Fi default-enable script: {wifi_uci}')
+    else:
+        wifi_text = wifi_uci.read_text(encoding='utf-8')
+        for marker in ('ensure_mtwifi_band', "disabled='0'"):
+            if marker not in wifi_text:
+                errors.append(f'{wifi_uci} missing marker: {marker}')
+
+    mtwifi_uc = tree / 'package/mtk/applications/mtwifi-cfg-ucode/files/lib/wifi/mtwifi.uc'
+    if not mtwifi_uc.is_file():
+        errors.append(f'Missing mtwifi.uc: {mtwifi_uc}')
+    elif '"disabled": 0' not in mtwifi_uc.read_text(encoding='utf-8'):
+        errors.append(f'{mtwifi_uc} missing "disabled": 0 default')
+
+    vantage_uci = tree / 'files/etc/uci-defaults/zzz-vantage-default-theme'
+    if not vantage_uci.is_file():
+        errors.append(f'Missing Vantage default-theme script: {vantage_uci}')
+    elif "luci.main.mediaurlbase='/luci-static/vantage'" not in vantage_uci.read_text(encoding='utf-8'):
+        errors.append(f"{vantage_uci} missing luci.main.mediaurlbase='/luci-static/vantage'")
+
     if errors:
         raise SystemExit('\n'.join(errors))
 
@@ -145,7 +176,7 @@ def main():
             if config.get('PACKAGE_' + pkg) in ('y', 'm')
         )
         if conflicts:
-            raise SystemExit('Conflicting FullCone packages enabled: ' + ', '.join(conflicts))
+            raise SystemExit('Forbidden packages enabled: ' + ', '.join(conflicts))
         if tree_path:
             verify_source_tree(tree_path)
         print(f'S20P highpower: {len(required)} required selections retained')
@@ -166,7 +197,21 @@ def main():
             raise SystemExit('Manifest missing packages: ' + ', '.join(missing))
         unexpected = sorted(FORBIDDEN_PACKAGES & packages)
         if unexpected:
-            raise SystemExit('Manifest contains conflicting FullCone packages: ' + ', '.join(unexpected))
+            raise SystemExit('Manifest contains forbidden packages: ' + ', '.join(unexpected))
+        if tree_path:
+            tree = pathlib.Path(tree_path)
+            rootfs_dirs = list((tree / 'build_dir').glob('target-*/root-mediatek'))
+            if not rootfs_dirs:
+                raise SystemExit('Missing target root-mediatek directory under build_dir')
+            wifi_defaults = [d / 'etc/uci-defaults/99-mtwifi-default-enable' for d in rootfs_dirs if (d / 'etc/uci-defaults/99-mtwifi-default-enable').is_file()]
+            if len(wifi_defaults) != 1:
+                raise SystemExit(f'Expected 99-mtwifi-default-enable in target rootfs, got {wifi_defaults}')
+            vantage_defaults = [d / 'etc/uci-defaults/zzz-vantage-default-theme' for d in rootfs_dirs if (d / 'etc/uci-defaults/zzz-vantage-default-theme').is_file()]
+            if len(vantage_defaults) != 1:
+                raise SystemExit(f'Expected zzz-vantage-default-theme in target rootfs, got {vantage_defaults}')
+            vantage_dirs = [d / 'www/luci-static/vantage' for d in rootfs_dirs if (d / 'www/luci-static/vantage').is_dir()]
+            if not vantage_dirs:
+                raise SystemExit('Expected www/luci-static/vantage directory in target rootfs')
         print(f'Image {images[0].name}: {images[0].stat().st_size} bytes; {len(wanted)} required packages verified')
     else:
         raise SystemExit('Mode must be config or image')
